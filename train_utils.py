@@ -101,7 +101,7 @@ def get_tsne_knn_logreg(model, train_loader, test_loader, device, return_logs = 
             knnc.fit(x_train, y_train)
             y_test_pred = knnc.predict(x_test)
             knn_acc = accuracy_score(y_test, y_test_pred)
-            outputs[f"knn_acc_{k_nn}"] = knn_acc
+            outputs[f"knn_acc_{k_nn}"] = round(knn_acc, 4)
 
     if log_reg:
         print("logistic regression evalution")
@@ -110,7 +110,7 @@ def get_tsne_knn_logreg(model, train_loader, test_loader, device, return_logs = 
         # Make predictions
         y_test_pred = lreg.predict(x_test)
         lreg_acc = accuracy_score(y_test, y_test_pred)
-        outputs["lreg_acc"] = lreg_acc
+        outputs["lreg_acc"] = round(lreg_acc, 4)
 
     if cmet:
         N_CLASSES = len(np.unique(y_test))
@@ -121,10 +121,10 @@ def get_tsne_knn_logreg(model, train_loader, test_loader, device, return_logs = 
         nmi = normalized_mutual_info_score(y_train, cluster_labels)
         ss = silhouette_score(x_train, cluster_labels)
         dbs = davies_bouldin_score(x_train, cluster_labels)
-        outputs["ari"] = ari
-        outputs["nmi"] = nmi
-        outputs["ss"] = ss
-        outputs["dbs"] = dbs 
+        outputs["ari"] = round(ari, 4)
+        outputs["nmi"] = round(nmi, 4)
+        outputs["ss"] = round(ss, 4)
+        outputs["dbs"] = round(dbs, 4) 
 
     return outputs 
 

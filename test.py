@@ -212,6 +212,8 @@ def train_linear_probe(
     print(f"Best Test Accuracy: {best_acc:.3f}%")
     print(f"Optimal Hyperparameters: LR={best_hparams['lr']}, WD={best_hparams['wd']}, Cosine={best_hparams['cosine']}")
 
+    return {"best_acc_lp": best_acc, "best_hparams_lp": best_hparams}
+
 if __name__ == "__main__":
     args = get_args()
     print(args)

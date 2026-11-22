@@ -11,9 +11,11 @@ from test import train_linear_probe
 import torch.multiprocessing as mp 
 from torch.nn.parallel import DistributedDataParallel as DDP 
 from torch.distributed import init_process_group, destroy_process_group
-import os 
+import os, copy
 import argparse
 import json, time
+import itertools 
+import gc, traceback
 
 def get_args():
     parser = argparse.ArgumentParser(description="Training script")
@@ -28,8 +30,9 @@ def get_args():
     parser.add_argument("--epochs", type=int, default = None, help="epochs for SSL pretraining")
     parser.add_argument("--epochs_lin", type=int, default = None, help="epochs for linear probing")
     parser.add_argument("--opt", type=str, default=None, help="SGD/ADAM/AdamW")
-    parser.add_argument("--lr", type=float, default = None, help="lr for SSL")
-    parser.add_argument("--wd", type=float, default = None, help="weight decay for SSL")
+    parser.add_argument("--lr", type=float, nargs="+", default=None, help="lr(s) for SSL")
+    parser.add_argument("--wd", type=float, nargs="+", default=None, help="weight decay(s) for SSL")
+    parser.add_argument("--bs", type=int, nargs="+", default=None, help="batch size(s) per gpu")
     # parser.add_argument("--linear_lr", type=float, default = None, help="lr for linear probing")
     ## NODEL / CARL
     parser.add_argument("--ode_steps", type=int, default = None, help="steps to return from ODE solver")
@@ -48,7 +51,6 @@ def get_args():
     parser.add_argument("--tsne", action="store_true", help="get test tsne or not")
     parser.add_argument("--nw", type=int, default = 4, help="num workers for dataloading")
     parser.add_argument("--pf", type=int, default = 4, help="prefetch factor for dataloading")
-    parser.add_argument("--bs", type=int, default = None, help="batch size per gpu")  
     parser.add_argument("--distributed", action="store_true", help="distributed training")
     parser.add_argument("--data_path", type=str, default=None, help="path to dataset")
 
@@ -66,7 +68,7 @@ def train_network(**kwargs):
     model = pretrain_algo[train_algo](**kwargs)
     return model 
 
-def main_single():
+def main_single(config, args):
     train_algo = config['train_algo']
 
     model = Network(**config['model_params'])
@@ -120,17 +122,18 @@ def main_single():
         param_config["energy_model"] = energy_model
         param_config["energy_optimizer"] = energy_optimizer
 
-    pt1 = time.perf_counter()
-    final_model = train_network(**param_config)
-    pt2 = time.perf_counter()
+    if not os.path.exists(config["model_save_path"]):
+        pt1 = time.perf_counter()
+        final_model = train_network(**param_config)
+        pt2 = time.perf_counter()
+        print(f"pretraining time: {format_time(pt2 - pt1)}")
 
-    torch.save(final_model.base_encoder.state_dict(), config["model_save_path"])
-    print("Model weights saved")
+        torch.save(final_model.base_encoder.state_dict(), config["model_save_path"])
+        print("Model weights saved")
 
     print(model.base_encoder.load_state_dict(torch.load(config["model_save_path"], map_location="cpu")))
-    print(f"pretraining time: {format_time(pt2 - pt1)}")
     lpt1 = time.perf_counter()
-    train_linear_probe(
+    lp_output = train_linear_probe(
             pretrain_model=model.base_encoder,
             train_loader=train_dl_mlp,
             test_loader=test_dl,
@@ -144,7 +147,7 @@ def main_single():
 
     test_config = {"model": model.base_encoder, "train_loader": train_dl_mlp, "test_loader": test_dl, 
                     "device": device, "return_logs": return_logs, "umap": False, "cmet": True, "k": [5,10,20,50,100,200],
-                    "tsne": args.dataset=="cifar10", "knn": True, "log_reg": True, "tsne_name": tsne_name}
+                    "tsne": args.dataset=="cifar10", "knn": True, "log_reg": False, "tsne_name": tsne_name}
     
     output = get_tsne_knn_logreg(**test_config)
     for key, value in output.items():
@@ -155,24 +158,28 @@ def main_single():
     print(f"linear probing time: {format_time(lpt2 - lpt1)}")
     # print(f"knn_acc: {output['knn_acc']:.3f}, log_reg_acc: {output['lreg_acc']:.3f}")
 
-if __name__ == "__main__":
-    # editing config based on arguments 
+    final_output = {
+        "lp_best": float(lp_output["best_acc_lp"]),
+        "lp_best_hparams": lp_output["best_hparams_lp"],
+        "knn_acc": {k: float(v) for k, v in output.items()},
+        "pretrain_params": config["params_pretrain"],
+    }
 
-    args = get_args()
+    return final_output 
+
+def build_configs(args):
+    configs = {}
     config = yaml_loader(args.config)
 
     config["config"] = args.config
     config['gpu_id'] = args.gpu
     config['model_params']['model_name'] = args.model
     config["return_logs"] = args.verbose
-    config["model_save_path"] = os.path.join(config.get("model_save_path", "saved_models"), args.save_path)
     config["dataset"][args.dataset]["params"]["num_workers"] = args.nw
     config["dataset"][args.dataset]["params"]["prefetch_factor"] = args.pf
 
     if args.data_path:
         config["dataset"][args.dataset]["params"]["data_dir"] = args.data_path
-    if args.bs:
-        config["dataset"][args.dataset]["params"]["batch_size"] = args.bs
     if args.dataset == "img100":
         config["model_params"]["large"] = True
     if args.opt:
@@ -180,13 +187,6 @@ if __name__ == "__main__":
         if args.opt in ["ADAM", "AdamW"]:
             config["opt_params"].pop("momentum", -1)
             config["opt_params"].pop("nesterov", -1)
-    if args.lr:
-        bs = config["dataset"][args.dataset]["params"]["batch_size"] # batch_size per gpu
-        ws = torch.cuda.device_count() if args.distributed else 1.0
-        config["opt_params"]["lr"] = args.lr * bs * ws / 256.0
-        # config["opt_params"]["lr"] = args.lr 
-    if args.wd:
-        config["opt_params"]["weight_decay"] = args.wd
     if args.epochs:
         config["n_epochs"] = args.epochs
         config["schedular_params"]["T_max"] = args.epochs
@@ -200,23 +200,86 @@ if __name__ == "__main__":
         config["energy_model_params"]["net_type"] = args.net_type
     if args.langevin_steps:
         config["energy_model_params"]["steps"] = args.langevin_steps
+
+    # (bs, lr, wd)
+    bs = [config["dataset"][args.dataset]["params"]["batch_size"]]
+    lr = [config["opt_params"]["lr"]]
+    wd = [config["opt_params"]["weight_decay"]]
+    if args.bs: 
+        bs = args.bs
+    if args.lr: 
+        lr = args.lr
+    if args.wd: 
+        wd = args.wd
+
+    bslrwd = list(itertools.product(bs, lr, wd))
+    grid = [{"bs": b, "lr": l, "wd": w} for (b, l, w) in bslrwd]
+    ws = torch.cuda.device_count() if args.distributed else 1
+
+    for g in grid:
+        g_config = copy.deepcopy(config)
+        g_config["opt_params"]["lr"] = g["lr"] * g["bs"] * ws / 256.0 
+        g_config["opt_params"]["weight_decay"] = g["wd"]
+        g_config["dataset"][args.dataset]["params"]["batch_size"] = g["bs"]
+        save_path = '.'.join(args.save_path.split('.')[:-1]) + f".bs{g['bs']}_lr{g['lr']:.4f}_wd{g['wd']:.8f}.pth"
+        g_config["model_save_path"] = os.path.join(config.get("model_save_path", "saved_models"), save_path)
+        g_config["params_pretrain"] = g
+        configs[f"bs{g['bs']}_lr{g['lr']:.4f}_wd{g['wd']:.8f}"] = g_config
+
+    return configs 
+
+if __name__ == "__main__":
+    # editing config based on arguments 
+
+    args = get_args()
+    configs = build_configs(args)
+
+    os.makedirs("grid_search_json", exist_ok=True)
+
+    json_file = '.'.join(args.save_path.split('.')[:-1]) + ".json"
+    json_path = os.path.join("grid_search_json", json_file)
+    print(f"JSON path: {json_path}")
+    print(f"sweeping for {len(configs)} configs")
     
     # setting seeds 
+    all_config_outputs = {}
+    
+    if os.path.exists(json_path):
+        with open(json_path, 'r') as f:
+            all_config_outputs = json.load(f)
 
-    random.seed(config["SEED"])
-    np.random.seed(config["SEED"])
-    torch.manual_seed(config["SEED"])
-    torch.cuda.manual_seed(config["SEED"])
-    torch.backends.cudnn.benchmarks = True
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cuda.matmul.allow_tf32 = True
-    torch.backends.cudnn.allow_tf32 = True
+    for name, config in configs.items():
+        print(f"===============>>>> Running config: {name}")
 
-    print("environment: ")
-    print(f"YAML: {args.config}")
-    for key, value in config.items():
-        print(f"==> {key}: {value}")
+        random.seed(config["SEED"])
+        np.random.seed(config["SEED"])
+        torch.manual_seed(config["SEED"])
+        torch.cuda.manual_seed(config["SEED"])
 
-    print("-"*50)
+        print("environment: ")
+        print(f"YAML: {args.config}")
+        for key, value in config.items():
+            print(f"==> {key}: {value}")
 
-    main_single()
+        print("-"*50)
+
+        try:
+            if name in all_config_outputs: 
+                print(f"Config {name} already exists in JSON. Skipping...")
+                continue
+            output_for_cur_config = main_single(config, args)
+            all_config_outputs[name] = output_for_cur_config
+            with open(json_path, 'w') as f:
+                json.dump(all_config_outputs, f, indent=4)
+        except Exception:
+            traceback.print_exc()
+        gc.collect(); torch.cuda.empty_cache()
+
+    for all_outputs in all_config_outputs.values():
+        print(f"====>>> {all_outputs['pretrain_params']}")
+        print(all_outputs)
+
+    print("best of the best")
+    best_params = max(all_config_outputs.items(), key=lambda x: x[1]["lp_best"])
+    print(best_params[0])
+    print(best_params[1])

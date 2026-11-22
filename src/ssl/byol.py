@@ -33,9 +33,14 @@ class EMA():
         self.tau = tau 
         self.K = K
 
+    @torch.no_grad()
     def ema(self, online, target):
-        for online_wt, target_wt in zip(online.parameters(), target.parameters()):
-            target_wt.data = self.tau * target_wt.data + (1 - self.tau) * online_wt.data
+        for o, t in zip(online.parameters(), target.parameters()):
+            t.mul_(self.tau).add_(o, alpha=1 - self.tau)
+
+    # def ema(self, online, target):
+    #     for online_wt, target_wt in zip(online.parameters(), target.parameters()):
+    #         target_wt.data = self.tau * target_wt.data + (1 - self.tau) * online_wt.data
 
     def __call__(self, online, target, k):
         self.ema(online.base_encoder, target.base_encoder)
