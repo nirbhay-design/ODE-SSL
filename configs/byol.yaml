@@ -66,7 +66,7 @@ model_params:
   byol_hidden: 4096
   pred_dim: 256
   large: False
-ema_tau: 0.996
+ema_tau: 0.999
 mlp_type: "hidden"
 loss: *algo
 distributed: False

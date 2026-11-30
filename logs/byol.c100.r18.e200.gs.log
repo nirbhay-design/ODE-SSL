@@ -96771,3 +96771,7 @@ linear probing time: 0h 12m 31s
 best of the best
 bs64_lr0.1000_wd0.00010000
 {'lp_best': 0.61, 'lp_best_hparams': {'lr': 2.0, 'wd': 0.0, 'cosine': True}, 'knn_acc': {'knn_acc_5': 0.4852, 'knn_acc_10': 0.5027, 'knn_acc_20': 0.5071, 'knn_acc_50': 0.5033, 'knn_acc_100': 0.4945, 'knn_acc_200': 0.4752, 'ari': 0.1215, 'nmi': 0.3795, 'ss': 0.041200000792741776, 'dbs': 3.0753}, 'pretrain_params': {'bs': 64, 'lr': 0.1, 'wd': 0.0001}}
+Traceback (most recent call last):
+  File "/data/home/nirbhays/ODE-SSL/train.py", line 2, in <module>
+    import torch
+ModuleNotFoundError: No module named 'torch'

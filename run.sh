@@ -428,12 +428,12 @@
 
 # OPENBLAS_NUM_THREADS=1 python test.py --dataset cifar100 --model resnet18 --saved_path saved_models/vicreg.sc.c100.r18.pth --gpu 1 --nw 4 --pf 1 --knn --k 5 10 20 50 100 200 >> logs/vicreg.sc.c100.r18.log 
 
-# nohup python train.py --config configs/byol.yaml --dataset cifar100 \
-#     --save_path byol.c100.r18.e200.gs.pth --model resnet18 --epochs 200 \
-#     --bs 64 128 256 --lr 0.1 0.4 0.6 0.8 --wd 1e-4 1e-5 \
-#     --gpu 1 --nw 6 > logs/byol.c100.r18.e200.gs.log 2>&1 &
-
-nohup python train.py --config configs/simsiam.yaml --dataset cifar100 \
-    --save_path simsiam.c100.r18.e200.gs.pth --model resnet18 --epochs 200 \
+nohup python train.py --config configs/byol.yaml --dataset cifar100 \
+    --save_path byol.c100.r18.e200.gs.pth --model resnet18 --epochs 200 \
     --bs 64 128 256 --lr 0.1 0.4 0.6 0.8 --wd 1e-4 1e-5 \
-    --gpu 1 --nw 6 > logs/simsiam.c100.r18.e200.gs.log 2>&1 &
+    --gpu 1 --nw 6 >> logs/byol.c100.r18.e200.gs.log 2>&1 &
+
+# nohup python train.py --config configs/simsiam.yaml --dataset cifar100 \
+#     --save_path simsiam.c100.r18.e200.gs.pth --model resnet18 --epochs 200 \
+#     --bs 64 128 256 --lr 0.1 0.4 0.6 0.8 --wd 1e-4 1e-5 \
+#     --gpu 1 --nw 6 >> logs/simsiam.c100.r18.e200.gs.log 2>&1 &

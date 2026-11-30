@@ -231,6 +231,8 @@ def build_configs(args):
 if __name__ == "__main__":
     # editing config based on arguments 
 
+    t1 = time.perf_counter()
+
     args = get_args()
     configs = build_configs(args)
 
@@ -283,3 +285,7 @@ if __name__ == "__main__":
     best_params = max(all_config_outputs.items(), key=lambda x: x[1]["lp_best"])
     print(best_params[0])
     print(best_params[1])
+
+    t2 = time.perf_counter()
+
+    print(f"Total time taken: {format_time(t2 - t1)}")
