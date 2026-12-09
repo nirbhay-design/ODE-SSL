@@ -431,7 +431,7 @@
 nohup python train.py --config configs/byol.yaml --dataset cifar100 \
     --save_path byol.c100.r18.e200.gs.pth --model resnet18 --epochs 200 \
     --bs 64 128 256 --lr 0.1 0.4 0.6 0.8 --wd 1e-4 1e-5 \
-    --gpu 1 --nw 6 >> logs/byol.c100.r18.e200.gs.log 2>&1 &
+    --gpu 0 --nw 6 >> logs/byol.c100.r18.e200.gs.wd0.999.log 2>&1 &
 
 # nohup python train.py --config configs/simsiam.yaml --dataset cifar100 \
 #     --save_path simsiam.c100.r18.e200.gs.pth --model resnet18 --epochs 200 \
